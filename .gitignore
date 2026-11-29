@@ -82,7 +82,8 @@ Thumbs.db
 # Firebase
 firebase-debug.log
 
-# Claude
-.claude/
+# Claude (local settings stay private; shared skills are committed)
+.claude/*
+!.claude/skills/
 preview.keystore
 release-keystore.jks
