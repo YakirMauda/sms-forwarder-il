@@ -45,7 +45,7 @@ class SmsStatusHandlerTest {
         handler.onSendFailed(5, "SMS error 1 (generic failure)")
 
         verify(repo, never()).updateRecord(any())
-        verify(scheduler, never()).scheduleRetry(any(), any())
+        verify(scheduler, never()).scheduleRetry(any(), any(), any(), any())
     }
 
     @Test
