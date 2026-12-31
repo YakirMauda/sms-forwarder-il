@@ -35,6 +35,12 @@ data class ConditionGroup(
 
 enum class Channel { SMS, TELEGRAM, WEBHOOK }
 
+/** Telegram and webhook go over the internet; SMS only needs the cellular network. */
+val Channel.needsInternet: Boolean get() = this != Channel.SMS
+
+/** Parses a stored channel name; unknown or legacy values are treated as SMS. */
+fun channelOf(name: String?): Channel = Channel.entries.firstOrNull { it.name == name } ?: Channel.SMS
+
 /** Where a matching message is forwarded: a phone number, a Telegram chat id or a URL. */
 data class Target(val channel: Channel, val address: String)
 

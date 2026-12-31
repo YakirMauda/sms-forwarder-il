@@ -5,6 +5,13 @@ Toutes les modifications notables de ce projet sont documentees dans ce fichier.
 Le format est base sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [Unreleased]
+
+### Changed
+
+- Webhook and Telegram retries now wait until the device is online (WorkManager `NetworkType.CONNECTED`),
+  so time without internet no longer uses up retry attempts. SMS retries are unchanged and still run offline.
+
 ## [1.4.1] - 2026-06-21
 
 ### Fixed

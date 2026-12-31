@@ -12,6 +12,7 @@ import com.qrcommunication.smsforwarder.data.repository.SmsRepository
 import com.qrcommunication.smsforwarder.domain.model.IncomingSms
 import com.qrcommunication.smsforwarder.domain.rules.Channel
 import com.qrcommunication.smsforwarder.domain.rules.ResolvedTarget
+import com.qrcommunication.smsforwarder.domain.rules.needsInternet
 import com.qrcommunication.smsforwarder.domain.usecase.ResolveTargetsUseCase
 import com.qrcommunication.smsforwarder.service.sender.DestinationDispatcher
 import com.qrcommunication.smsforwarder.service.sender.MessagePayload
@@ -51,6 +52,7 @@ class ForwardingProcessor @Inject constructor(
     private val ruleRepository: ForwardingRuleRepository,
     private val notificationRepository: AppNotificationRepository,
     private val retryScheduler: RetryScheduler,
+    private val networkStatus: NetworkStatus,
 ) {
     companion object {
         private const val TAG = "ForwardingProcessor"
@@ -60,6 +62,9 @@ class ForwardingProcessor @Inject constructor(
 
         /** errorMessage of a FILTERED record skipped by the loop guard (History shows a localized text). */
         const val REASON_LOOP = "loop"
+
+        /** errorMessage of an internet target held back because the device is offline. */
+        const val REASON_WAITING_FOR_NETWORK = "no internet, waiting for network"
     }
 
     suspend fun process(sms: IncomingSms): ForwardOutcome {
@@ -101,6 +106,14 @@ class ForwardingProcessor @Inject constructor(
                 incomingSimSlot = sms.simSlot,
             ),
         )
+        if (target.channel.needsInternet && !networkStatus.isOnline()) {
+            // Offline: don't try and fail. Hand it to WorkManager right away; it sends as soon
+            // as the device is online. Not a real failure, so no error notification.
+            smsRepository.updateStatus(recordId, SmsStatus.FAILED, REASON_WAITING_FOR_NETWORK)
+            val scheduled = retryScheduler.scheduleRetry(recordId, attempt = 0, channel = target.channel, immediate = true)
+            Log.i(TAG, "Offline: ${target.channel} send for record $recordId waits for network (scheduled=$scheduled)")
+            return TargetResult.Failed(recordId, REASON_WAITING_FOR_NETWORK, scheduled)
+        }
         return try {
             withTimeout(timeoutMs) {
                 dispatcher.dispatch(target.channel, target.address, payload.copy(recordId = recordId))
@@ -118,7 +131,7 @@ class ForwardingProcessor @Inject constructor(
 
             smsRepository.updateStatus(recordId, SmsStatus.FAILED, error)
             ruleId?.let { ruleRepository.recordFailure(it, error) }
-            val retryScheduled = retryScheduler.scheduleRetry(recordId, attempt = 0)
+            val retryScheduled = retryScheduler.scheduleRetry(recordId, attempt = 0, channel = target.channel)
             notifyFailure(ruleId, target.channel, target.address, error, recordId)
             TargetResult.Failed(recordId, error, retryScheduled)
         }

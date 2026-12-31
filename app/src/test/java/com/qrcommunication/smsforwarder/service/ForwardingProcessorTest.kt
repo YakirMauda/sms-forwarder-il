@@ -42,6 +42,7 @@ class ForwardingProcessorTest {
     private val ruleRepository: ForwardingRuleRepository = mock()
     private val notificationRepository: AppNotificationRepository = mock()
     private val retryScheduler: RetryScheduler = mock()
+    private val networkStatus: NetworkStatus = mock()
 
     private lateinit var processor: ForwardingProcessor
 
@@ -51,6 +52,7 @@ class ForwardingProcessorTest {
     @Before
     fun setUp() = runTest {
         whenever(preferences.isForwardingEnabled).thenReturn(true)
+        whenever(networkStatus.isOnline()).thenReturn(true)
         whenever(preferences.receivingSimSlot).thenReturn(-1)
         whenever(preferences.destinationNumber).thenReturn("")
         whenever(smsRepository.insertRecord(any())).thenReturn(42L)
@@ -69,6 +71,7 @@ class ForwardingProcessorTest {
             ruleRepository = ruleRepository,
             notificationRepository = notificationRepository,
             retryScheduler = retryScheduler,
+            networkStatus = networkStatus,
         )
     }
 
@@ -184,6 +187,49 @@ class ForwardingProcessorTest {
         )
         verify(smsRepository).updateStatus(42L, SmsStatus.FAILED, "radio off")
         verify(ruleRepository).recordFailure(7L, "radio off")
+    }
+
+    @Test
+    fun webhookSendFails_schedulesRetryForWebhookChannel() = runTest {
+        val hook = ResolvedTarget(Target(Channel.WEBHOOK, "https://example.com/hook"), ruleId = 7L)
+        whenever(resolveTargets(any(), any())).thenReturn(Resolution(listOf(hook)))
+        whenever(retryScheduler.scheduleRetry(42L, 0, Channel.WEBHOOK)).thenReturn(true)
+        dispatcher.stub {
+            onBlocking { dispatch(any(), any(), any()) } doThrow IllegalStateException("offline")
+        }
+
+        val outcome = processor.process(sms)
+
+        assertEquals(
+            ForwardOutcome.Forwarded(listOf(TargetResult.Failed(42L, "offline", retryScheduled = true))),
+            outcome,
+        )
+        verify(retryScheduler).scheduleRetry(42L, 0, Channel.WEBHOOK)
+    }
+
+    @Test
+    fun webhookWhileOffline_isNotSent_andWaitsForNetwork() = runTest {
+        val hook = ResolvedTarget(Target(Channel.WEBHOOK, "https://example.com/hook"), ruleId = 7L)
+        whenever(resolveTargets(any(), any())).thenReturn(Resolution(listOf(hook)))
+        whenever(networkStatus.isOnline()).thenReturn(false)
+        whenever(retryScheduler.scheduleRetry(42L, 0, Channel.WEBHOOK, true)).thenReturn(true)
+
+        val outcome = processor.process(sms)
+
+        val reason = ForwardingProcessor.REASON_WAITING_FOR_NETWORK
+        assertEquals(ForwardOutcome.Forwarded(listOf(TargetResult.Failed(42L, reason, retryScheduled = true))), outcome)
+        verify(dispatcher, never()).dispatch(any(), any(), any())
+        verify(retryScheduler).scheduleRetry(42L, 0, Channel.WEBHOOK, true)
+        verify(ruleRepository, never()).recordFailure(any(), any())
+    }
+
+    @Test
+    fun smsWhileOffline_isStillSentNow() = runTest {
+        whenever(networkStatus.isOnline()).thenReturn(false)
+
+        val outcome = processor.process(sms)
+
+        assertEquals(ForwardOutcome.Forwarded(listOf(TargetResult.Sent(42L))), outcome)
     }
 
     @Test

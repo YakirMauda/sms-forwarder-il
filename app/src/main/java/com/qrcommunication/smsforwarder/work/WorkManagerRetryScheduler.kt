@@ -1,10 +1,14 @@
 package com.qrcommunication.smsforwarder.work
 
 import android.content.Context
+import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import com.qrcommunication.smsforwarder.data.preferences.PreferencesManager
+import com.qrcommunication.smsforwarder.domain.rules.Channel
+import com.qrcommunication.smsforwarder.domain.rules.needsInternet
 import com.qrcommunication.smsforwarder.service.RetryScheduler
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.TimeUnit
@@ -17,15 +21,19 @@ class WorkManagerRetryScheduler @Inject constructor(
     private val preferencesManager: PreferencesManager,
 ) : RetryScheduler {
 
-    override fun scheduleRetry(recordId: Long, attempt: Int): Boolean {
+    override fun scheduleRetry(recordId: Long, attempt: Int, channel: Channel, immediate: Boolean): Boolean {
         val policy = preferencesManager.retryPolicy
         if (!policy.shouldRetry(attempt)) return false
 
-        val request = OneTimeWorkRequestBuilder<ForwardRetryWorker>()
-            .setInitialDelay(policy.delayFor(attempt), TimeUnit.MILLISECONDS)
+        val builder = OneTimeWorkRequestBuilder<ForwardRetryWorker>()
+            .setInitialDelay(if (immediate) 0L else policy.delayFor(attempt), TimeUnit.MILLISECONDS)
             .setInputData(ForwardRetryWorker.inputFor(recordId))
             .addTag(TAG)
-            .build()
+        if (channel.needsInternet) {
+            // Telegram/webhook: wait until the device is online. SMS retries keep running offline.
+            builder.setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+        }
+        val request = builder.build()
 
         // One chain per record: a retry scheduled from inside the running worker is
         // appended after it instead of cancelling it.

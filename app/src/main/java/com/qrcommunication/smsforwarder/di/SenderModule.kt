@@ -1,5 +1,7 @@
 package com.qrcommunication.smsforwarder.di
 
+import com.qrcommunication.smsforwarder.service.AndroidNetworkStatus
+import com.qrcommunication.smsforwarder.service.NetworkStatus
 import com.qrcommunication.smsforwarder.service.PreferenceSimSelector
 import com.qrcommunication.smsforwarder.service.SimSelector
 import com.qrcommunication.smsforwarder.service.sender.MessageSender
@@ -29,4 +31,7 @@ abstract class SenderModule {
 
     @Binds @Singleton
     abstract fun bindSimSelector(impl: PreferenceSimSelector): SimSelector
+
+    @Binds @Singleton
+    abstract fun bindNetworkStatus(impl: AndroidNetworkStatus): NetworkStatus
 }
