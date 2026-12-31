@@ -8,6 +8,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.qrcommunication.smsforwarder.data.local.entity.SmsStatus
 import com.qrcommunication.smsforwarder.data.repository.SmsRepository
+import com.qrcommunication.smsforwarder.domain.rules.channelOf
 import com.qrcommunication.smsforwarder.service.RetryScheduler
 import com.qrcommunication.smsforwarder.service.SmsRetryManager
 import dagger.assisted.Assisted
@@ -44,7 +45,9 @@ class ForwardRetryWorker @AssistedInject constructor(
         }
 
         if (!retryManager.retryFailedSms(record)) {
-            val scheduled = retryScheduler.scheduleRetry(recordId, attempt = record.retryCount + 1)
+            val scheduled = retryScheduler.scheduleRetry(
+                recordId, attempt = record.retryCount + 1, channel = channelOf(record.channel),
+            )
             Log.w(TAG, "Retry of record $recordId failed, next attempt scheduled=$scheduled")
         }
         return Result.success()

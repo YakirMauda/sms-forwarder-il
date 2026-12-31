@@ -12,6 +12,7 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 
 class SmsStatusHandlerTest {
@@ -45,7 +46,7 @@ class SmsStatusHandlerTest {
         handler.onSendFailed(5, "SMS error 1 (generic failure)")
 
         verify(repo, never()).updateRecord(any())
-        verify(scheduler, never()).scheduleRetry(any(), any())
+        verifyNoInteractions(scheduler)
     }
 
     @Test
